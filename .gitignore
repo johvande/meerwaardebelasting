@@ -10,5 +10,7 @@ dist/
 *.csv
 *.xls
 *.xlsx
+*.json
 !voorbeelden/*.pdf
 !voorbeelden/*.csv
+!voorbeelden/*.json
