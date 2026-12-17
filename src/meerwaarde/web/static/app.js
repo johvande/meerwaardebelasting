@@ -53,7 +53,7 @@ async function addFiles(list) {
   }
   state.fees = result.fees;
   const messages = result.messages;
-  for (const account of result.accounts) messages.push(...merge(account));
+  for (const account of result.accounts) { messages.push(...merge(account)); adoptPrices(account); }
   $("messages").replaceChildren(...messages.map((m) => el("p", { class: `msg ${m.level}` }, m.text)));
   drawAccounts();
   await fetchPrices();
@@ -80,13 +80,22 @@ function merge(account) {
   return [];
 }
 
+function adoptPrices(account) {
+  // Koersen die de export zelf meegeeft, gaan voor Yahoo. Je kunt ze nog aanpassen.
+  const source = account.price_source || "je export";
+  for (const [key, value] of Object.entries(account.reference_prices || {}))
+    state.prices[key] = { ...state.prices[key], year_end: value, typed: true, fromFile: true, source };
+  for (const [key, value] of Object.entries(account.historical_prices || {}))
+    state.prices[key] = { ...state.prices[key], historical: value };
+}
+
 // ---------- rekeningen ----------
 const title = (account) => account.label.startsWith(account.platform) ? account.label : `${account.platform} – ${account.label}`;
 const names = () => [$("name-a").value.trim() || "Partner A", $("name-b").value.trim() || "Partner B"];
 const single = () => $("situation").value === "single";
 
 function inTodaysUnits(account, trade) {
-  const splits = state.prices[trade.instrument]?.splits || [];
+  const splits = account.splits?.[trade.instrument] || state.prices[trade.instrument]?.splits || [];
   return splits.reduce((q, s) => (trade.date < s.date ? q * Number(s.ratio) : q), Number(trade.quantity));
 }
 function movement(account, key, sign) {
@@ -221,7 +230,8 @@ async function fetchPrices() {
       const quotes = await post("/api/koersen", { instruments, ...knownPrices() });
       for (const [key, quote] of Object.entries(quotes)) {
         const old = state.prices[key] || {};
-        state.prices[key] = { ...old, now: quote.now ?? old.now, splits: quote.splits, source: quote.source,
+        state.prices[key] = { ...old, now: quote.now ?? old.now, splits: quote.splits,
+          source: old.fromFile ? `${old.source}; nu: ${quote.source}` : quote.source,
           year_end: old.typed ? old.year_end : quote.year_end };
       }
       $("price-status").textContent = `Bijgewerkt om ${new Date().toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" })}.`;
@@ -231,7 +241,8 @@ async function fetchPrices() {
   }
   for (const account of state.accounts) for (const [key, price] of Object.entries(account.last_prices)) {
     state.prices[key] ??= {};
-    if (state.prices[key].now == null) Object.assign(state.prices[key], { now: price, source: "je Saxo-rapport" });
+    if (state.prices[key].now == null) Object.assign(state.prices[key],
+      { now: price, source: state.prices[key].source || account.price_source || "je Saxo-rapport" });
   }
   drawAccounts(); drawPrices(); calculate();
 }
@@ -395,7 +406,7 @@ function table(headers, rows) {
     el("tbody", {}, ...rows.map((row) => el("tr", {}, ...row.map((cell, i) => el("td", { class: i > 1 ? "num" : "" }, cell)))))));
 }
 const drawSales = (sales) => table(["Effect", "Rekening", "Datum", "Aantal", "Koers", "Meerwaarde"], sales.map((s) =>
-  [s.name, s.account_label, s.date.split("-").reverse().join("/"), units(s.quantity), euro(s.price, 4), euro(s.gain)]));
+  [s.name, s.account_label, s.date.split("-").reverse().join("/"), units(s.quantity), s.price == null ? (s.note || "–") : euro(s.price, 4), euro(s.gain)]));
 const drawPositions = (positions) => table(["Effect", "Rekening", "Waarde", "Latente winst", "Deel van de waarde", "Verkoop in de berekening"],
   positions.map((p) => [p.name, p.account_label, euro(p.value, 0), euro(p.gain, 0), `${format(p.gain_share * 100, 1)}%`, units(p.sell)]));
 

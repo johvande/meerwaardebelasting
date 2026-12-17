@@ -39,6 +39,7 @@ rekening werkt ook.
 | Saxo België, Saxo Nederland | Transactie- en saldorapport (pdf), één per rekening | niets | Portefeuillerapport |
 | DEGIRO | Transacties (pdf) | huidig aantal per fonds | Rekeningoverzicht |
 | BUX | Transaction history (csv) | huidig aantal per fonds | |
+| Eigen tracker | Eén json-bestand in het formaat `meerwaarde-accounts` ([`tracker.py`](src/meerwaarde/adapters/tracker.py)), met alle rekeningen en de volledige historiek | niets | |
 
 Het aantal op 31 december 2025 rekent de toepassing terug uit je huidige aantal en je verrichtingen van 2026. Je hebt dus geen
 schermafdruk van eind 2025 nodig, en ook niet de totale waarde van je portefeuille toen. Wat telt, is de slotkoers per

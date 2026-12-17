@@ -68,6 +68,7 @@ def advise(request: Request, today: date | None = None) -> dict:
                     fixed if account.fixed_fee is None else account.fixed_fee,
                     percent if account.percent_fee is None else account.percent_fee))
         realised += [(account.ownership, sale.gain) for sale in ledger.sales]
+        realised += [(account.ownership, result.gain) for result in _imported(account)]
 
     settings = Settings(request.settings.likelihood, request.settings.margin, request.settings.spread,
                         request.settings.effort, today)
@@ -84,7 +85,9 @@ def advise(request: Request, today: date | None = None) -> dict:
                    "break_even": plan.break_even},
         "summary": _summary(plan, closed),
         "positions": _positions(candidates, plan, accounts, settings),
-        "sales": [_sale(sale, account) for account, ledger in ledgers for sale in ledger.sales],
+        "sales": sorted([_sale(sale, account) for account, ledger in ledgers for sale in ledger.sales]
+                        + [_imported_sale(result, account) for account, _ in ledgers for result in _imported(account)],
+                        key=lambda row: row["date"]),
         "opening": {account.id: ledger.opening for account, ledger in ledgers},
         "tax_return": _tax_return(request.accounts),
         "evidence_csv": _evidence(ledgers),
@@ -131,13 +134,14 @@ def _replay_all(request: Request) -> tuple[list[tuple[OwnedAccount, Ledger]], li
         total = Ledger({}, [], {})
         for key, instrument in account.instruments.items():
             price = request.prices.get(key, Price())
-            if key in account.split_dates and not price.splits:
+            splits = account.splits.get(key) or price.splits  # een split uit de export zelf gaat voor
+            if key in account.split_dates and not splits:
                 problems.append(f"{instrument.name} ({account.label}): er was een split op "
                                 f"{account.split_dates[key]:%d/%m/%Y}. Vul in hoeveel nieuwe stukken je per oud stuk kreeg.")
                 continue
             single = account.model_copy(update={"instruments": {key: instrument}})
             try:
-                part = replay(single, {key: Reference(price.year_end, price.historical, price.splits)})
+                part = replay(single, {key: Reference(price.year_end, price.historical, splits)})
             except LedgerError as error:
                 problems.append(str(error))
                 continue
@@ -261,6 +265,16 @@ def _sale(sale, account) -> dict:
             "ownership": account.ownership}
 
 
+def _imported(account: OwnedAccount):
+    """Resultaten die de export al berekende, enkel die van het belastingjaar."""
+    return [result for result in account.realised if result.date.year == YEAR_2026.income_year]
+
+
+def _imported_sale(result, account) -> dict:
+    return {"account_label": _title(account), "name": result.name, "date": result.date, "quantity": result.quantity,
+            "price": None, "gain": result.gain, "ownership": account.ownership, "note": result.note}
+
+
 def _tax_return(accounts) -> dict:
     year = YEAR_2026.assessment_year
     foreign = sorted({a.platform for a in accounts if a.platform in FOREIGN})
@@ -288,6 +302,10 @@ def _evidence(ledgers) -> str:
             writer.writerow([sale.date, f"{account.platform} {account.label}", instrument.name, instrument.isin or "",
                              count(sale.quantity), _plain(proceeds), _plain(proceeds - sale.gain), _plain(sale.gain),
                              account.ownership.value, detail])
+        for result in _imported(account):
+            writer.writerow([result.date, f"{account.platform} {account.label}", result.name, result.isin or "",
+                             count(result.quantity), "", "", _plain(result.gain), account.ownership.value,
+                             f"overgenomen uit {account.price_source or 'de export'}: {result.note}".rstrip(": ")])
     return out.getvalue()
 
 
